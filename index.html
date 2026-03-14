@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Doodle Cricket - Full Match</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body { background-color: #27ae60; overflow: hidden; font-family: 'Segoe UI', Tahoma, sans-serif; touch-action: none; }
+        
+        /* SVG Background Layer */
+        #stadium-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+        
+        /* Canvas Game Layer */
+        canvas { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+
+        /* UI Layer */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 10;
+        }
+
+        .panel {
+            background: rgba(255, 255, 255, 0.95); padding: 25px; border-radius: 15px;
+            text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            pointer-events: auto; max-width: 90%; width: 380px; display: none;
+        }
+        .panel.active { display: block; }
+
+        h1 { color: #2c3e50; margin-bottom: 10px; font-size: 26px; text-transform: uppercase; }
+        h2 { color: #e74c3c; margin-bottom: 15px; font-size: 20px; }
+        
+        .rules-box {
+            background: #ecf0f1; padding: 15px; border-radius: 8px; margin-bottom: 15px;
+            font-size: 14px; color: #34495e; text-align: left; border-left: 5px solid #3498db;
+        }
+
+        .row { display: flex; justify-content: space-between; margin-bottom: 15px; align-items: center; }
+        
+        select {
+            padding: 10px; border-radius: 8px; border: 2px solid #bdc3c7;
+            font-size: 16px; width: 48%; font-weight: bold; background: white; outline: none;
+        }
+        .full-select { width: 100%; margin-bottom: 15px; }
+
+        .score-display { font-size: 40px; font-weight: bold; color: #e74c3c; margin: 10px 0; }
+
+        button {
+            background-color: #2ecc71; color: white; border: none; padding: 15px 20px; width: 100%;
+            font-size: 18px; border-radius: 30px; cursor: pointer; font-weight: bold;
+            text-transform: uppercase; box-shadow: 0 5px 15px rgba(46, 204, 113, 0.4); margin-top: 10px;
+            transition: transform 0.1s;
+        }
+        button:active { transform: scale(0.95); background-color: #27ae60; }
+        
+        .btn-blue { background-color: #3498db; box-shadow: 0 5px 15px rgba(52, 152, 219, 0.4); }
+        .btn-blue:active { background-color: #2980b9; }
+
+        .btn-row { display: flex; gap: 10px; }
+
+        #hud {
+            position: absolute; top: 10px; left: 10px; right: 10px;
+            display: flex; justify-content: space-between; align-items: flex-start;
+            font-size: 18px; font-weight: bold; color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8); pointer-events: none; display: none; z-index: 5;
+        }
+        .hud-box { background: rgba(0,0,0,0.6); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); }
+        #target-hud { color: #f1c40f; font-size: 15px; margin-top: 5px; display: none; }
+
+        #action-text {
+            position: absolute; bottom: 15%; width: 100%; text-align: center;
+            font-size: 28px; font-weight: bold; color: white;
+            pointer-events: none; display: none; text-shadow: 2px 2px 4px rgba(0,0,0,0.8); z-index: 5;
+        }
+
+        /* Coin Toss Animation */
+        #coin {
+            width: 80px; height: 80px; background: gold; border-radius: 50%; margin: 20px auto;
+            border: 5px solid #da8b00; display: flex; justify-content: center; align-items: center;
+            font-size: 30px; font-weight: bold; color: #da8b00; box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            transition: transform 1s cubic-bezier(0.4, 2.5, 0.4, 0.5); transform-style: preserve-3d;
+        }
+        .flipping { transform: rotateY(1800deg) scale(1.2); }
+    </style>
+</head>
+<body>
+
+    <svg id="stadium-bg"></svg>
+
+    <div id="hud">
+        <div class="hud-box">
+            <div id="match-hud">IND vs AUS</div>
+            <div id="target-hud">Target: 0</div>
+        </div>
+        <div class="hud-box">
+            <div id="score-hud">Score: 0/0</div>
+            <div id="overs-hud">Overs: 0.0 / 2</div>
+        </div>
+    </div>
+
+    <div id="action-text">TAP TO RUN!</div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        
+        <div id="setup-screen" class="panel active">
+            <h1>Match Setup</h1>
+            <div class="rules-box" id="rules-box">Loading rules...</div>
+            <div class="row">
+                <select id="team1"><option value="IND">India</option><option value="AUS">Australia</option><option value="ENG">England</option><option value="PAK">Pakistan</option></select>
+                <span>VS</span>
+                <select id="team2"><option value="AUS">Australia</option><option value="IND">India</option><option value="ENG">England</option><option value="PAK">Pakistan</option></select>
+            </div>
+            <select id="wickets" class="full-select">
+                <option value="2">2 Players (2 Wickets)</option>
+                <option value="5" selected>5 Players (5 Wickets)</option>
+                <option value="11">11 Players (11 Wickets)</option>
+            </select>
+            <select id="overs" class="full-select">
+                <option value="2">2 Overs Match</option>
+                <option value="5" selected>5 Overs Match</option>
+                <option value="10">10 Overs Match</option>
+            </select>
+            <button onclick="goToToss()">Go To Toss</button>
+        </div>
+
+        <div id="toss-screen" class="panel">
+            <h1>Coin Toss</h1>
+            <p id="toss-msg">Choose Heads or Tails</p>
+            <div id="coin">?</div>
+            <div id="toss-controls" class="btn-row">
+                <button class="btn-blue" onclick="flipCoin('Heads')">Heads</button>
+                <button class="btn-blue" onclick="flipCoin('Tails')">Tails</button>
+            </div>
+            <div id="decision-controls" class="btn-row" style="display:none;">
+                <button onclick="startMatch('Bat')">Bat First</button>
+                <button class="btn-blue" onclick="startMatch('Bowl')">Bowl First</button>
+            </div>
+        </div>
+
+        <div id="transition-screen" class="panel">
+            <h1>Innings Over!</h1>
+            <h2 id="innings-summary">Team scored 45/2.</h2>
+            <div class="score-display" id="target-display">Target: 46</div>
+            <button onclick="startInnings2()">Start Chase</button>
+        </div>
+
+        <div id="game-over-screen" class="panel">
+            <h1 id="match-result">INDIA WINS!</h1>
+            <h2 id="final-stats">By 10 runs.</h2>
+            <button onclick="location.reload()">New Match</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const svgBg = document.getElementById('stadium-bg');
+        
+        // Increased base scale to make players/pitch bigger
+        let scale = 1; 
+        
+        const screens = {
+            setup: document.getElementById('setup-screen'),
+            toss: document.getElementById('toss-screen'),
+            transition: document.getElementById('transition-screen'),
+            gameOver: document.getElementById('game-over-screen'),
+            hud: document.getElementById('hud'),
+            actionText: document.getElementById('action-text')
+        };
+
+        const sponsors = ["YOUR AD", "CRICKET PRO", "MEGA COLA", "SPORT+", "WEB DEV"];
+
+        // Match State
+        let match = { team1: '', team2: '', maxWickets: 2, maxOvers: 2, innings: 1, target: null, battingTeam: '', bowlingTeam: '', userTeam: '' };
+        let state = { score: 0, wickets: 0, balls: 0, gameState: 'SETUP' };
+
+        // Entities
+        let pitch = {}, stumps = {}, nonStrikerStumps = {}, boundaryRadius = 0;
+        let batter = { isSwinging: false, swingTimer: 0, isRunning: false, y: 0, dir: -1 };
+        let bowler = { isRunningUp: false, y: 0 };
+        let ball = { active: false, x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, state: 'IDLE', bounces: 0 };
+        let fielders = [];
+        let hitText = { text: '', alpha: 0, yOffset: 0 };
+
+        // Check Device
+        const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        document.getElementById('rules-box').innerHTML = isTouch 
+            ? "<b>📱 Mobile Controls:</b><br>1. Tap anywhere to swing.<br>2. Tap again to run between wickets.<br>3. Timing decides direction!" 
+            : "<b>💻 Desktop Controls:</b><br>1. Press SPACEBAR to swing.<br>2. Press SPACEBAR again to run.<br>3. Timing decides direction (Early = Left, Late = Right).";
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+            // Increased scale factor (600 instead of 800) zooms the game in by ~33%
+            scale = canvas.height / 600; 
+            
+            pitch.width = 120 * scale; pitch.height = 420 * scale;
+            pitch.x = canvas.width / 2 - pitch.width / 2; pitch.y = canvas.height / 2 - pitch.height / 2;
+            
+            stumps.x = canvas.width / 2; stumps.y = pitch.y + pitch.height - (30 * scale);
+            nonStrikerStumps.x = canvas.width / 2; nonStrikerStumps.y = pitch.y + (30 * scale);
+            
+            boundaryRadius = Math.min(canvas.width, canvas.height) * 0.45;
+            generateSVGStadium();
+        }
+
+        function generateSVGStadium() {
+            let svgHTML = `
+                <defs>
+                    <pattern id="grass" width="${60*scale}" height="${60*scale}" patternUnits="userSpaceOnUse">
+                        <rect width="${30*scale}" height="${60*scale}" fill="#27ae60"/>
+                        <rect x="${30*scale}" width="${30*scale}" height="${60*scale}" fill="#2ecc71"/>
+                    </pattern>
+                </defs>
+                <rect width="100%" height="100%" fill="url(#grass)" />
+                <circle cx="${canvas.width/2}" cy="${canvas.height/2}" r="${boundaryRadius}" fill="none" stroke="white" stroke-width="${4*scale}" stroke-dasharray="15,10" />
+                <rect x="${pitch.x}" y="${pitch.y}" width="${pitch.width}" height="${pitch.height}" fill="#d3b88c" rx="5" />
+            `;
+
+            // Draw pitch crease lines in SVG
+            svgHTML += `
+                <rect x="${pitch.x}" y="${stumps.y - (30*scale)}" width="${pitch.width}" height="${4*scale}" fill="white" />
+                <rect x="${pitch.x}" y="${nonStrikerStumps.y + (30*scale)}" width="${pitch.width}" height="${4*scale}" fill="white" />
+            `;
+
+            // Draw SVG Crowd
+            for(let i=0; i<300; i++) {
+                let angle = Math.random() * Math.PI * 2;
+                let r = boundaryRadius + (Math.random() * 120 * scale) + 20;
+                let color = ['#e74c3c', '#3498db', '#f1c40f', '#ecf0f1', '#9b59b6'][Math.floor(Math.random()*5)];
+                svgHTML += `<circle cx="${canvas.width/2 + Math.cos(angle)*r}" cy="${canvas.height/2 + Math.sin(angle)*r}" r="${4.5*scale}" fill="${color}" />`;
+            }
+
+            // Draw SVG Hoardings
+            let numHoardings = 12;
+            for(let i=0; i<numHoardings; i++) {
+                let angle = (i / numHoardings) * Math.PI * 2;
+                let hx = canvas.width/2 + Math.cos(angle) * (boundaryRadius + 15*scale);
+                let hy = canvas.height/2 + Math.sin(angle) * (boundaryRadius + 15*scale);
+                let rot = (angle + Math.PI/2) * (180/Math.PI); // Convert to degrees
+                let sponsorText = sponsors[i % sponsors.length];
+                
+                svgHTML += `
+                    <g transform="translate(${hx}, ${hy}) rotate(${rot})">
+                        <rect x="${-35*scale}" y="${-12*scale}" width="${70*scale}" height="${24*scale}" fill="#ecf0f1" rx="3" />
+                        <text x="0" y="${4*scale}" font-family="Arial" font-size="${12*scale}px" font-weight="bold" fill="#2c3e50" text-anchor="middle">${sponsorText}</text>
+                    </g>
+                `;
+            }
+            svgBg.innerHTML = svgHTML;
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function switchScreen(screenName) {
+            Object.values(screens).forEach(s => s.classList?.remove('active'));
+            if(screenName !== 'hud') screens[screenName].classList.add('active');
+        }
+
+        // --- TOSS LOGIC ---
+        function goToToss() {
+            match.team1 = document.getElementById('team1').value; match.team2 = document.getElementById('team2').value;
+            match.maxWickets = parseInt(document.getElementById('wickets').value); match.maxOvers = parseInt(document.getElementById('overs').value);
+            match.userTeam = match.team1;
+            switchScreen('toss');
+        }
+
+        function flipCoin(userChoice) {
+            document.getElementById('toss-controls').style.display = 'none';
+            const coin = document.getElementById('coin');
+            coin.classList.add('flipping');
+            
+            setTimeout(() => {
+                coin.classList.remove('flipping');
+                let result = Math.random() > 0.5 ? 'Heads' : 'Tails';
+                coin.innerText = result.charAt(0);
+                
+                if (userChoice === result) {
+                    document.getElementById('toss-msg').innerText = `It's ${result}! You won the toss.`;
+                    document.getElementById('decision-controls').style.display = 'flex';
+                } else {
+                    let aiChoice = Math.random() > 0.5 ? 'Bat' : 'Bowl';
+                    document.getElementById('toss-msg').innerText = `It's ${result}. ${match.team2} won and chose to ${aiChoice} first!`;
+                    setTimeout(() => startMatch(aiChoice === 'Bat' ? 'Bowl' : 'Bat'), 3000);
+                }
+            }, 1000);
+        }
+
+        function startMatch(userRole) {
+            if (userRole === 'Bat') { match.battingTeam = match.team1; match.bowlingTeam = match.team2; } 
+            else { match.battingTeam = match.team2; match.bowlingTeam = match.team1; }
+            
+            match.innings = 1; match.target = null;
+            resetInnings(); switchScreen('hud'); screens.hud.style.display = 'flex';
+            document.getElementById('target-hud').style.display = 'none'; state.gameState = 'PLAYING'; startDelivery();
+        }
+
+        function setDynamicField() {
+            fielders = []; let numFielders = 7; 
+            for(let i=0; i<numFielders; i++) {
+                let angle = Math.random() * Math.PI * 2;
+                let minRadius = 180 * scale; let maxRadius = boundaryRadius - (20 * scale);
+                let r = minRadius + Math.random() * (maxRadius - minRadius);
+                fielders.push({ x: canvas.width/2 + Math.cos(angle) * r, y: canvas.height/2 + Math.sin(angle) * r });
+            }
+        }
+
+        function resetInnings() {
+            state.score = 0; state.wickets = 0; state.balls = 0;
+            batter.y = stumps.y - (10 * scale); batter.isRunning = false;
+            updateHud();
+        }
+
+        function updateHud() {
+            document.getElementById('match-hud').innerText = `${match.battingTeam} vs ${match.bowlingTeam}`;
+            document.getElementById('score-hud').innerText = `Score: ${state.score}/${state.wickets}`;
+            document.getElementById('overs-hud').innerText = `Overs: ${Math.floor(state.balls / 6)}.${state.balls % 6} / ${match.maxOvers}`;
+        }
+
+        function showText(txt, color) { hitText = { text: txt, color: color, alpha: 1, yOffset: 0 }; }
+
+        function startDelivery() {
+            if(state.gameState !== 'PLAYING') return;
+            screens.actionText.style.display = 'none';
+            batter.isRunning = false; batter.y = stumps.y - (10 * scale);
+            bowler.y = pitch.y - (80 * scale); bowler.isRunningUp = false; ball.active = false;
+            setDynamicField(); 
+            setTimeout(() => { if(state.gameState === 'PLAYING') bowler.isRunningUp = true; }, 1000); 
+        }
+
+        function batterOut(reason) {
+            state.wickets++; showText(reason, "#e74c3c");
+            ball.active = false; screens.actionText.style.display = 'none';
+            if (state.wickets >= match.maxWickets) setTimeout(endInnings, 1500);
+            else { state.balls++; updateHud(); setTimeout(startDelivery, 1500); checkInningsEnd(); }
+        }
+
+        function ballDead() { state.balls++; updateHud(); if (!checkInningsEnd()) setTimeout(startDelivery, 1000); }
+
+        function checkInningsEnd() {
+            if (match.innings === 2 && state.score >= match.target) { endMatch(`${match.battingTeam} WINS!`, `Chased down ${match.target}`); return true; }
+            if (state.balls >= match.maxOvers * 6 || state.wickets >= match.maxWickets) { setTimeout(endInnings, 1000); return true; }
+            return false;
+        }
+
+        function endInnings() {
+            if (match.innings === 1) {
+                state.gameState = 'TRANSITION'; match.target = state.score + 1;
+                document.getElementById('innings-summary').innerText = `${match.battingTeam} scored ${state.score}/${state.wickets}`;
+                document.getElementById('target-display').innerText = `Target: ${match.target}`;
+                screens.hud.style.display = 'none'; switchScreen('transition');
+            } else {
+                if (state.score < match.target - 1) endMatch(`${match.bowlingTeam} WINS!`, `Defended target of ${match.target}`);
+                else if (state.score === match.target - 1) endMatch(`MATCH DRAWN!`, `Scores level at ${state.score}`);
+            }
+        }
+
+        function startInnings2() {
+            match.innings = 2; let temp = match.battingTeam; match.battingTeam = match.bowlingTeam; match.bowlingTeam = temp;
+            resetInnings(); switchScreen('hud'); screens.hud.style.display = 'flex';
+            document.getElementById('target-hud').style.display = 'block'; document.getElementById('target-hud').innerText = `Target: ${match.target}`;
+            state.gameState = 'PLAYING'; startDelivery();
+        }
+
+        function endMatch(title, sub) {
+            state.gameState = 'GAMEOVER'; screens.hud.style.display = 'none'; screens.actionText.style.display = 'none';
+            document.getElementById('match-result').innerText = title; document.getElementById('final-stats').innerText = sub; switchScreen('gameOver');
+        }
+
+        // --- ADVANCED INPUTS (Directional Hitting) ---
+        function handleInput() {
+            if (state.gameState !== 'PLAYING') return;
+
+            if (ball.state === 'BOWLED' && !batter.isSwinging) {
+                batter.isSwinging = true; batter.swingTimer = 15;
+                
+                let contactY = ball.y;
+                let idealHitZone = batter.y; 
+                let timingDiff = contactY - idealHitZone; // Negative = Early, Positive = Late
+
+                if (Math.abs(timingDiff) < 50 * scale) {
+                    ball.state = 'HIT'; 
+                    screens.actionText.style.display = 'block'; screens.actionText.innerText = isTouch ? "TAP TO RUN!" : "SPACE TO RUN!";
+                    
+                    let power = 1 - (Math.abs(timingDiff) / (50 * scale));
+                    
+                    // Directional Math: -1 (Early/Left) to 1 (Late/Right)
+                    let directionMulti = timingDiff / (40 * scale);
+                    // Clamp it
+                    directionMulti = Math.max(-1, Math.min(1, directionMulti));
+
+                    ball.dy = -15 * scale - (power * 8 * scale);
+                    ball.dx = directionMulti * 22 * scale; // Hit left or right based on timing
+                    ball.dz = 5 + (power * 7); // Height
+
+                    if (Math.abs(directionMulti) < 0.2) showText("PERFECT TIMING!", "#2ecc71");
+                }
+            } else if (ball.state === 'HIT' || ball.state === 'THROWN') {
+                if (!batter.isRunning) { batter.isRunning = true; batter.dir = batter.y > canvas.height/2 ? -1 : 1; }
+            }
+        }
+        
+        window.addEventListener('mousedown', handleInput);
+        window.addEventListener('touchstart', (e) => { if(e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SELECT') { e.preventDefault(); handleInput(); } }, {passive: false});
+        window.addEventListener('keydown', (e) => { if(e.code === 'Space') { e.preventDefault(); handleInput(); } });
+
+        function update() {
+            if (state.gameState !== 'PLAYING') return;
+
+            if (bowler.isRunningUp) {
+                bowler.y += 3.5 * scale;
+                if (bowler.y >= nonStrikerStumps.y) {
+                    bowler.isRunningUp = false; ball.active = true; ball.state = 'BOWLED';
+                    ball.x = stumps.x; ball.y = nonStrikerStumps.y; ball.z = 0;
+                    ball.dy = 11 * scale; ball.dx = 0; ball.dz = 0; ball.bounces = 0;
+                }
+            }
+
+            if (batter.isSwinging && --batter.swingTimer <= 0) batter.isSwinging = false;
+            
+            if (batter.isRunning) {
+                batter.y += (8 * scale) * batter.dir;
+                if ((batter.dir === -1 && batter.y <= nonStrikerStumps.y) || (batter.dir === 1 && batter.y >= stumps.y)) {
+                    batter.isRunning = false; state.score++; updateHud(); showText("+1 RUN", "#2ecc71");
+                    if (match.innings === 2 && state.score >= match.target) checkInningsEnd(); 
+                }
+            }
+
+            if (ball.active) {
+                ball.x += ball.dx; ball.y += ball.dy;
+                if (ball.state === 'HIT' || ball.state === 'THROWN') {
+                    ball.z += ball.dz; ball.dz -= 0.6; 
+                    if (ball.z <= 0) { ball.z = 0; ball.dz *= -0.4; ball.dx *= 0.9; ball.dy *= 0.9; ball.bounces++; }
+                }
+
+                if (ball.state === 'BOWLED' && ball.y > stumps.y) batterOut("BOWLED OUT!");
+
+                let distFromCenter = Math.hypot(ball.x - canvas.width/2, ball.y - canvas.height/2);
+                if (ball.state === 'HIT' && distFromCenter > boundaryRadius) {
+                    ball.active = false; screens.actionText.style.display = 'none';
+                    if (ball.bounces === 0) { state.score += 6; showText("SIX!", "#e74c3c"); } 
+                    else { state.score += 4; showText("FOUR!", "#f1c40f"); }
+                    updateHud();
+                    if (match.innings === 2 && state.score >= match.target) checkInningsEnd(); else ballDead();
+                }
+
+                if (ball.state === 'HIT' && distFromCenter < boundaryRadius) {
+                    let closest = fielders[0], minDist = Infinity;
+                    fielders.forEach(f => {
+                        let d = Math.hypot(f.x - ball.x, f.y - ball.y);
+                        if (d < minDist) { minDist = d; closest = f; }
+                    });
+
+                    let angle = Math.atan2(ball.y - closest.y, ball.x - closest.x);
+                    closest.x += Math.cos(angle) * 4 * scale;
+                    closest.y += Math.sin(angle) * 4 * scale;
+
+                    if (minDist < 18 * scale) {
+                        if (ball.bounces === 0 && ball.z > 3) batterOut("CAUGHT OUT!");
+                        else {
+                            ball.state = 'THROWN'; ball.z = 10; ball.dz = 3;
+                            let targetY = batter.isRunning && batter.dir === 1 ? stumps.y : nonStrikerStumps.y;
+                            let throwAngle = Math.atan2(targetY - closest.y, stumps.x - closest.x);
+                            ball.dx = Math.cos(throwAngle) * 16 * scale; ball.dy = Math.sin(throwAngle) * 16 * scale;
+                        }
+                    }
+                }
+
+                if (ball.state === 'THROWN') {
+                    if (Math.hypot(stumps.x - ball.x, stumps.y - ball.y) < 20*scale || Math.hypot(nonStrikerStumps.x - ball.x, nonStrikerStumps.y - ball.y) < 20*scale) {
+                        ball.active = false; screens.actionText.style.display = 'none';
+                        if (batter.isRunning) batterOut("RUN OUT!"); else ballDead();
+                    }
+                }
+            }
+
+            if (hitText.alpha > 0) { hitText.alpha -= 0.02; hitText.yOffset += 2 * scale; }
+        }
+
+        function draw() {
+            // Clear canvas completely (letting SVG background show through)
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Stumps (Larger)
+            ctx.fillStyle = 'white';
+            for (let i = -1; i <= 1; i++) {
+                ctx.fillRect(stumps.x + (i*14*scale) - 2.5, stumps.y - (25*scale), 5*scale, 30*scale);
+                ctx.fillRect(nonStrikerStumps.x + (i*14*scale) - 2.5, nonStrikerStumps.y - (25*scale), 5*scale, 30*scale);
+            }
+
+            // Players (Larger radius)
+            ctx.fillStyle = '#2980b9'; fielders.forEach(f => { ctx.beginPath(); ctx.arc(f.x, f.y, 16*scale, 0, Math.PI*2); ctx.fill(); });
+            ctx.fillStyle = '#e74c3c'; ctx.beginPath(); ctx.arc(stumps.x, bowler.y, 18*scale, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#f1c40f'; ctx.beginPath(); ctx.arc(stumps.x - (30*scale), batter.y, 18*scale, 0, Math.PI*2); ctx.fill();
+
+            // Bat
+            ctx.save(); ctx.translate(stumps.x - (12*scale), batter.y);
+            ctx.rotate(batter.isSwinging ? -Math.PI * 0.8 * (1 - batter.swingTimer/15) : Math.PI * 0.1);
+            ctx.fillStyle = '#8e44ad'; ctx.fillRect(-5*scale, -6*scale, 10*scale, 50*scale); ctx.restore();
+
+            // Ball & Shadow
+            if (ball.active) {
+                ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.arc(ball.x, ball.y, 8*scale, 0, Math.PI*2); ctx.fill(); 
+                ctx.fillStyle = 'white'; ctx.beginPath(); ctx.arc(ball.x, ball.y - ball.z, (8 + ball.z*0.1)*scale, 0, Math.PI*2); ctx.fill();
+            }
+
+            // Hit Text
+            if (hitText.alpha > 0) {
+                ctx.globalAlpha = hitText.alpha; ctx.font = `bold ${45*scale}px Arial`; ctx.fillStyle = hitText.color;
+                ctx.textAlign = 'center'; ctx.fillText(hitText.text, canvas.width/2, (canvas.height/2) - hitText.yOffset); ctx.globalAlpha = 1;
+            }
+        }
+
+        function loop() { update(); draw(); requestAnimationFrame(loop); }
+        loop(); 
+    </script>
+</body>
+</html>
